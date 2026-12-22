@@ -56,3 +56,4 @@ for name in "${SHOTS[@]}"; do
     cp "$WORK/dark/$name.png" "$OUT/dark/$name.png"
 done
 echo "Updated ${#SHOTS[@]} images in docs/images, light and dark."
+echo "python3 scripts/make-social-preview.py redraws the README's hero and the social preview from them."

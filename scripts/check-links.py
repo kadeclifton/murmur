@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fails if a Markdown file links to a file or #heading in this repository that does not exist.
+"""Fails if a Markdown file links to a file or #heading in this repository that does not exist,
+in Markdown or in the HTML it contains.
 
 A link that climbs out of the repository is a page of the repository on GitHub, such as
 ../../releases/latest in the README. GitHub resolves it from /<owner>/<repo>/blob/<branch>/, so it
@@ -24,7 +25,13 @@ def main() -> int:
     files = [p for p in ROOT.rglob("*.md") if ".build" not in p.parts and "build" not in p.parts]
     broken = []
     for md in files:
-        for target in re.findall(r"\]\(([^)\s]+)\)", md.read_text()):
+        text = md.read_text()
+        # Markdown links and images, and the src, srcset and href of HTML in the Markdown (the README's
+        # pictures are <picture> elements).
+        targets = re.findall(r"\]\(([^)\s]+)\)", text)
+        for attribute, value in re.findall(r'\b(src|srcset|href)="([^"]+)"', text):
+            targets += [part.split()[0] for part in value.split(",")] if attribute == "srcset" else [value]
+        for target in targets:
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
             path, _, fragment = target.partition("#")

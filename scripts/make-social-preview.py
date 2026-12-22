@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Draws the image GitHub shows when the repository is shared (Settings → General → Social preview):
-the app icon, the name and what it does on the left, and the app itself on the right: the dark menu
-bar panel and the dictation pill, taken from the screenshot tests' images in docs/images/dark, on a
-dark ground lit with the brand's violet and sky. Writes Resources/social-preview.png (1280x640,
-GitHub's recommended size). On a Mac it sets the text in SF Pro, like the app; elsewhere in Inter.
+"""Draws the images that show Murmur off the Mac, from the screenshot tests' images in docs/images:
+
+- Resources/social-preview.png (1280x640, GitHub's recommended size), the card GitHub shows when the
+  repository is shared (Settings → General → Social preview): the icon, the name and what it does,
+  and the dark menu bar panel and pill, on a dark ground lit with the brand's violet and sky.
+- docs/images/hero.png and docs/images/dark/hero.png, the README's opening picture in each
+  appearance: a desktop with the menu bar, the pill under it, the panel open below Murmur's icon, the
+  widget and the offer to take notes, laid out the way the app places them.
+
+Run it after scripts/update-screenshots.sh. On a Mac the text is SF Pro, like the app; elsewhere Inter.
 """
 from pathlib import Path
+
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
 WIDTH, HEIGHT = 1280, 640
 # Theme.violet and Theme.sky in Sources/MurmurWidgetViews/Theme.swift.
 VIOLET, SKY = (124, 92, 255), (45, 170, 255)
@@ -39,9 +47,9 @@ def font(weight: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def glow(center: tuple, radius: float, color: tuple, strength: float) -> np.ndarray:
+def glow(center: tuple, radius: float, color: tuple, strength: float, size: tuple = (WIDTH, HEIGHT)) -> np.ndarray:
     """A soft round light, as RGB values to add to the ground."""
-    y, x = np.mgrid[0:HEIGHT, 0:WIDTH]
+    y, x = np.mgrid[0:size[1], 0:size[0]]
     falloff = np.exp(-(((x - center[0]) ** 2 + (y - center[1]) ** 2) / (2 * radius ** 2)))
     return falloff[..., None] * np.array(color) * strength
 
@@ -86,6 +94,81 @@ def main() -> None:
 
     canvas.convert("RGB").save(ROOT / "Resources/social-preview.png", optimize=True)
     print(f"Wrote Resources/social-preview.png ({WIDTH}x{HEIGHT})")
+    for appearance in ("light", "dark"):
+        hero(appearance)
+
+
+def bars(draw: ImageDraw.ImageDraw, left: int, middle: int, height: int, color: tuple) -> int:
+    """Murmur's menu bar icon: the 13 bars of Brand.barHeights. Returns where it ends."""
+    from brand import HEIGHTS
+    x = left
+    for level in HEIGHTS:
+        half = max(1.0, level * height / 2)
+        draw.rounded_rectangle((x, middle - half, x + 2, middle + half), radius=1, fill=color)
+        x += 4
+    return x
+
+
+# The screenshot tests show the widget and the call banner in an ordinary window so they can be
+# captured; on a desktop neither has a title bar.
+TITLE_BAR = 32
+
+
+def without_title_bar(image: Image.Image, radius: int) -> Image.Image:
+    """The window's content without its title bar, with the rounded corners macOS gives it."""
+    content = image.crop((0, TITLE_BAR, image.width, image.height))
+    mask = Image.new("L", content.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, content.width - 1, content.height - 1), radius=radius, fill=255)
+    alpha = Image.fromarray(np.minimum(np.array(content.getchannel("A")), np.array(mask)))
+    content.putalpha(alpha)
+    return content
+
+
+def hero(appearance: str) -> None:
+    """The README's opening picture: the app on a desktop, in one appearance."""
+    width, height = 1000, 600
+    dark = appearance == "dark"
+    folder = ROOT / "docs/images" / ("dark" if dark else "")
+    ground = np.zeros((height, width, 3))
+    if dark:
+        ground[:] = (14, 12, 24)
+        ground += glow((780, 260), 280, VIOLET, 0.30)[:height, :width]
+        ground += glow((140, 520), 300, SKY, 0.16)[:height, :width]
+    else:
+        ground[:] = (238, 236, 250)
+        ground += glow((780, 260), 300, (255, 255, 255), 0.06)[:height, :width]
+        ground -= glow((140, 520), 320, (110, 60, 0), 0.10)[:height, :width]
+        ground -= glow((820, 120), 260, (60, 90, 0), 0.10)[:height, :width]
+    desktop = Image.fromarray(np.clip(ground, 0, 255).astype("uint8")).convert("RGBA")
+
+    # The menu bar, with Murmur's icon and the clock on the right.
+    bar = Image.new("RGBA", (width, 30), (0, 0, 0, 110) if dark else (255, 255, 255, 150))
+    desktop.alpha_composite(bar)
+    draw = ImageDraw.Draw(desktop)
+    ink = (255, 255, 255) if dark else (30, 30, 36)
+    clock = "Tue 9:41"
+    clock_font = font("medium", 14)
+    clock_x = width - 24 - draw.textlength(clock, font=clock_font)
+    draw.text((clock_x, 7), clock, font=clock_font, fill=ink)
+    icon_left = int(clock_x) - 28 - 13 * 4
+    bars(draw, icon_left, 15, 14, ink)
+
+    def place(name: str, at: tuple, blur: int = 22, opacity: int = 120, frameless: int = 0):
+        image = Image.open(folder / f"{name}.png").convert("RGBA")
+        if frameless:
+            image = without_title_bar(image, radius=frameless)
+        shadowed(image, desktop, at, blur=blur, opacity=opacity if dark else opacity // 2)
+        return image
+
+    pill = Image.open(folder / "pill-hands-free-words.png")
+    place("pill-hands-free-words", ((width - pill.width) // 2, 44), blur=14)
+    panel = Image.open(folder / "menu-ready.png")
+    place("menu-ready", (min(width - panel.width - 16, icon_left - 150), 104))
+    place("widget-medium", (64, 150), frameless=18)
+    place("call-offer", (52, 380), frameless=14)
+
+    desktop.convert("RGB").save(folder / "hero.png", optimize=True)
+    print(f"Wrote {(folder / 'hero.png').relative_to(ROOT)} ({width}x{height})")
 
 
 if __name__ == "__main__":
